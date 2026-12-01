@@ -1,0 +1,225 @@
+[
+  {
+    "name": "Number of Loans",
+    "synonyms": [
+      "# loans",
+      "loan count",
+      "number of loans",
+      "how many loans",
+      "loans"
+    ],
+    "meaning": "How many loans were issued (accepted applications).",
+    "sql": "SELECT COUNT_BIG(*) AS loans FROM dw.fact_loan AS f",
+    "rules": [
+      "One row of dw.fact_loan = one loan."
+    ]
+  },
+  {
+    "name": "Total Lent",
+    "synonyms": [
+      "lent",
+      "amount lent",
+      "funded amount",
+      "lending",
+      "volume",
+      "money lent"
+    ],
+    "meaning": "Money actually given to borrowers (USD).",
+    "sql": "SELECT SUM(f.funded_amount) AS total_lent FROM dw.fact_loan AS f",
+    "rules": [
+      "Use funded_amount, never loan_amount (loan_amount is what the borrower asked for, not what was lent).",
+      "For lending per year, join dw.dim_date ON d.date_key = f.issue_date_key and group by d.[year]."
+    ]
+  },
+  {
+    "name": "Exposure",
+    "synonyms": [
+      "outstanding",
+      "outstanding principal",
+      "balance",
+      "still owed",
+      "book size",
+      "exposure"
+    ],
+    "meaning": "Principal still owed to the bank when the data was published (end of 2018), USD.",
+    "sql": "SELECT SUM(f.outstanding_principal) AS exposure FROM dw.fact_loan AS f",
+    "rules": [
+      "All loans, all years: finished loans simply have 0 outstanding.",
+      "It is a snapshot (a stock), not a flow: never add exposure across dates."
+    ]
+  },
+  {
+    "name": "Default Rate",
+    "synonyms": [
+      "default rate",
+      "bad rate",
+      "charge-off rate",
+      "charge off rate",
+      "pd",
+      "probability of default",
+      "defaults"
+    ],
+    "meaning": "Share of FINISHED loans that defaulted, using only the mature issue years 2007-2015.",
+    "sql": "SELECT CAST(100.0 * AVG(CAST(f.is_default AS FLOAT)) AS DECIMAL(6,2)) AS default_rate_pct FROM dw.fact_loan AS f JOIN dw.dim_date AS d ON d.date_key = f.issue_date_key WHERE d.[year] <= 2015",
+    "rules": [
+      "is_default is 1 = defaulted, 0 = paid back, NULL = still running. AVG ignores NULLs, so AVG(is_default) is already 'finished loans only'.",
+      "Use issue years 2007-2015 only (85%+ of their loans have finished). Younger years look wrong because bad loans end early.",
+      "If the user asks for 2016, 2017 or 2018, you may compute it but must say the year is not mature and the number will change.",
+      "When ranking groups (states, purposes), only compare groups with at least 1,000 loans issued 2007-2015.",
+      "Show it as a percentage with 2 decimals."
+    ]
+  },
+  {
+    "name": "% Finished",
+    "synonyms": [
+      "finished",
+      "percent finished",
+      "maturity",
+      "share finished",
+      "% finished",
+      "mature"
+    ],
+    "meaning": "Share of loans that have ended (fully paid, charged off or default). Decides which issue years are mature.",
+    "sql": "SELECT d.[year], CAST(100.0 * AVG(CAST(s.is_finished AS FLOAT)) AS DECIMAL(6,2)) AS finished_pct FROM dw.fact_loan AS f JOIN dw.dim_loan_status AS s ON s.status_key = f.status_key JOIN dw.dim_date AS d ON d.date_key = f.issue_date_key GROUP BY d.[year] ORDER BY d.[year]",
+    "rules": [
+      "Can be calculated for EVERY issue year, including 2016-2018: it is exactly the measure that shows a year is not mature yet.",
+      "An issue year is mature when at least 85% of its loans have finished (true for 2007-2015).",
+      "For one year, add WHERE d.[year] = that year to the SQL."
+    ]
+  },
+  {
+    "name": "Average Interest Rate",
+    "synonyms": [
+      "interest rate",
+      "avg interest",
+      "average interest",
+      "rate",
+      "average rate",
+      "yield"
+    ],
+    "meaning": "Yearly interest rate in %, weighted by the amount lent (a $30,000 loan counts more than a $1,000 loan).",
+    "sql": "SELECT CAST(SUM(f.interest_rate * f.funded_amount) / SUM(f.funded_amount) AS DECIMAL(6,2)) AS avg_rate_weighted_pct FROM dw.fact_loan AS f",
+    "rules": [
+      "interest_rate is already in %, e.g. 13.99. Do not multiply by 100."
+    ]
+  },
+  {
+    "name": "Exposure at Default",
+    "synonyms": [
+      "ead",
+      "exposure at default",
+      "owed at default"
+    ],
+    "meaning": "For defaulted loans: principal that was still owed when they defaulted, USD.",
+    "sql": "SELECT SUM(f.funded_amount - f.principal_paid) AS exposure_at_default FROM dw.fact_loan AS f WHERE f.is_default = 1",
+    "rules": [
+      "Defaulted loans only (is_default = 1)."
+    ]
+  },
+  {
+    "name": "Recoveries",
+    "synonyms": [
+      "recoveries",
+      "recovered",
+      "money recovered"
+    ],
+    "meaning": "Money collected back after loans were charged off, USD.",
+    "sql": "SELECT SUM(f.recoveries) AS recoveries FROM dw.fact_loan AS f WHERE f.is_default = 1",
+    "rules": [
+      "Defaulted loans only (is_default = 1)."
+    ]
+  },
+  {
+    "name": "Net Loss",
+    "synonyms": [
+      "net loss",
+      "loss",
+      "losses",
+      "money lost",
+      "credit loss"
+    ],
+    "meaning": "What the bank really lost on defaulted loans: lent - principal paid back - recoveries, USD.",
+    "sql": "SELECT SUM(f.funded_amount - f.principal_paid - f.recoveries) AS net_loss FROM dw.fact_loan AS f WHERE f.is_default = 1",
+    "rules": [
+      "Defaulted loans only (is_default = 1). Interest received is not subtracted."
+    ]
+  },
+  {
+    "name": "Loss Rate",
+    "synonyms": [
+      "loss rate",
+      "lgd",
+      "loss given default",
+      "severity"
+    ],
+    "meaning": "Share of the money owed at default that was lost: Net Loss / Exposure at Default.",
+    "sql": "SELECT CAST(100.0 * SUM(f.funded_amount - f.principal_paid - f.recoveries) / SUM(f.funded_amount - f.principal_paid) AS DECIMAL(6,2)) AS loss_rate_pct FROM dw.fact_loan AS f WHERE f.is_default = 1",
+    "rules": [
+      "Defaulted loans only.",
+      "For the whole book use all years. Per grade (as used in Expected Loss) use issue years 2007-2015."
+    ]
+  },
+  {
+    "name": "Expected Loss",
+    "synonyms": [
+      "expected loss",
+      "el",
+      "provision",
+      "expected credit loss"
+    ],
+    "meaning": "Loss expected on the money still owed: per grade, Exposure x Default Rate x Loss Rate (PD x LGD x EAD), then summed.",
+    "sql": "WITH hist AS (SELECT p.grade, AVG(CAST(f.is_default AS FLOAT)) AS pd, SUM(CASE WHEN f.is_default = 1 THEN f.funded_amount - f.principal_paid - f.recoveries END) / SUM(CASE WHEN f.is_default = 1 THEN f.funded_amount - f.principal_paid END) AS lgd FROM dw.fact_loan AS f JOIN dw.dim_loan_product AS p ON p.product_key = f.product_key JOIN dw.dim_date AS d ON d.date_key = f.issue_date_key WHERE d.[year] <= 2015 GROUP BY p.grade), expo AS (SELECT p.grade, SUM(f.outstanding_principal) AS exposure FROM dw.fact_loan AS f JOIN dw.dim_loan_product AS p ON p.product_key = f.product_key GROUP BY p.grade) SELECT CAST(SUM(e.exposure * h.pd * h.lgd) AS DECIMAL(18,2)) AS expected_loss FROM expo AS e JOIN hist AS h ON h.grade = e.grade",
+    "rules": [
+      "PD and LGD come from mature years 2007-2015, per grade. Exposure is today's outstanding principal of ALL loans.",
+      "Calculate per grade first, then add up. Do not multiply book-wide averages.",
+      "Simplified: not a full IFRS 9 provision (no 12-month vs lifetime split, no economic scenarios)."
+    ]
+  },
+  {
+    "name": "Approval Rate",
+    "synonyms": [
+      "approval rate",
+      "acceptance rate",
+      "approved",
+      "rejection rate",
+      "rejected"
+    ],
+    "meaning": "Share of applications that became loans: loans / (loans + rejected applications), per year.",
+    "sql": "WITH l AS (SELECT d.[year], COUNT_BIG(*) AS loans FROM dw.fact_loan AS f JOIN dw.dim_date AS d ON d.date_key = f.issue_date_key GROUP BY d.[year]), r AS (SELECT d.[year], SUM(m.applications) AS rejected FROM dw.fact_rejected_monthly AS m JOIN dw.dim_date AS d ON d.date_key = m.month_date_key GROUP BY d.[year]) SELECT l.[year], l.loans, r.rejected, CAST(100.0 * l.loans / (l.loans + r.rejected) AS DECIMAL(6,2)) AS approval_rate_pct FROM l JOIN r ON r.[year] = l.[year] ORDER BY l.[year]",
+    "rules": [
+      "Count rejected applications from the view dw.fact_rejected_monthly (SUM(applications)): same total as dw.fact_rejected_application, much faster.",
+      "Rejection rate = 100 - approval rate."
+    ]
+  },
+  {
+    "name": "Share of Exposure",
+    "synonyms": [
+      "share of exposure",
+      "concentration",
+      "top 5 share",
+      "top 5 states",
+      "hhi",
+      "herfindahl"
+    ],
+    "meaning": "How concentrated the money still owed is. Share = a group's exposure / total exposure. Top-5 share = sum of the 5 biggest shares. HHI = sum of squared shares (0 = spread out, 1 = all in one group).",
+    "sql": "WITH s AS (SELECT st.state_name, SUM(f.outstanding_principal) / SUM(SUM(f.outstanding_principal)) OVER () AS share FROM dw.fact_loan AS f JOIN dw.dim_state AS st ON st.state_key = f.state_key GROUP BY st.state_name) SELECT CAST(SUM(share * share) AS DECIMAL(6,4)) AS hhi_states FROM s",
+    "rules": [
+      "Concentration is measured on Exposure (money still owed), by state unless the user names another group."
+    ]
+  },
+  {
+    "name": "Lent YoY %",
+    "synonyms": [
+      "yoy",
+      "year over year",
+      "growth",
+      "lending growth",
+      "lent yoy"
+    ],
+    "meaning": "Change in Total Lent compared with the previous issue year, in %.",
+    "sql": "WITH y AS (SELECT d.[year], SUM(f.funded_amount) AS lent FROM dw.fact_loan AS f JOIN dw.dim_date AS d ON d.date_key = f.issue_date_key GROUP BY d.[year]) SELECT [year], lent, CAST(100.0 * (lent / LAG(lent) OVER (ORDER BY [year]) - 1) AS DECIMAL(8,2)) AS lent_yoy_pct FROM y ORDER BY [year]",
+    "rules": [
+      "The first year (2007) has no previous year, so its YoY is empty (NULL)."
+    ]
+  }
+]

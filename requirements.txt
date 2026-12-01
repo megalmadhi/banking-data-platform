@@ -1,0 +1,6 @@
+# Project 1 (loader). Projects 3 and 4 have their own requirements.txt in their folders.
+pandas>=2.2
+pyarrow>=16
+pyodbc>=5.1
+python-dotenv>=1.0
+jupyter

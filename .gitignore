@@ -1,0 +1,42 @@
+# Secrets
+.env
+
+# Personal study notes and guides (kept local, never uploaded)
+docs/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.ipynb_checkpoints/
+
+# Data (too big / licensed - each project has a download step instead)
+**/data/raw/*
+**/data/processed/*
+!**/data/**/.gitkeep
+*.csv
+*.csv.gz
+*.parquet
+
+# Power BI files contain the data itself; GitHub gets the .pbit template instead
+*.pbix
+**/.pbi/cache.abf
+**/.pbi/localSettings.json
+
+# Logs
+**/logs/*
+!**/logs/.gitkeep
+
+# dbt
+**/target/
+**/dbt_packages/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Notebook working outputs (regenerated on every run)
+04_credit_risk_model/outputs/
+03_churn_survival/results/

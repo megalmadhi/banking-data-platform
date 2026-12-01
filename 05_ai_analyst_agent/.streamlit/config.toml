@@ -1,0 +1,9 @@
+# Streamlit settings for the Ask BankDW page
+[server]
+# only this laptop can open the page
+address = "localhost"
+port = 8501
+
+[browser]
+# do not send usage statistics to Streamlit
+gatherUsageStats = false

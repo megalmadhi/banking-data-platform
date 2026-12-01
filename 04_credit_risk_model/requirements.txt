@@ -1,0 +1,17 @@
+# Project 4 ran in Google Colab (Python 3, Nov 2026). Colab already has pandas, numpy, scipy, scikit-learn,
+# statsmodels, matplotlib, seaborn and joblib; the notebook installs the rest with !pip at the top of each phase.
+# To run it on a laptop instead, install all of these into a virtual environment:
+pandas
+numpy
+scipy
+scikit-learn
+statsmodels
+matplotlib
+seaborn
+joblib
+optbinning
+lightgbm
+interpret
+shap
+lime
+fairlearn
